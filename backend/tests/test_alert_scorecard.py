@@ -81,6 +81,7 @@ def test_store_latest_prices():
 
 
 async def test_scorecard_endpoint(monkeypatch):
+    pytest.importorskip("fastapi")  # CI installs only the service-layer deps
     from app.api import alerts
 
     store = SignalAlertStore(":memory:")
