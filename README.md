@@ -110,6 +110,7 @@ Access the application:
 | `/api/v1/alerts/watchlist/{symbol}` | PATCH | Turn signal-change alerts on/off for one symbol |
 | `/api/v1/alerts/events` | GET | Recent consensus changes, newest first |
 | `/api/v1/alerts/check` | POST | Run the watchlist signal check now |
+| `/api/v1/alerts/scorecard` | GET | Hit rate and direction-adjusted return of past BULLISH/BEARISH alerts |
 | `/health` | GET | Health check |
 
 ## Momentum Algorithm

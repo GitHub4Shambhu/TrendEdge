@@ -486,3 +486,24 @@ class AlertEventsResponse(BaseModel):
     last_check: Optional[datetime] = None
     market_open: bool = False
     webhook_configured: bool = False
+
+
+class ScoredSignalResult(BaseModel):
+    """One BULLISH/BEARISH alert and how it has performed since."""
+    event: AlertEventResult
+    direction: str
+    exit_price: float
+    status: str
+    return_pct: float
+    correct: bool
+
+
+class AlertScorecardResponse(BaseModel):
+    """Track record of watchlist signal changes."""
+    signals: List[ScoredSignalResult] = Field(default_factory=list)
+    scored: int = 0
+    hits: int = 0
+    hit_rate: Optional[float] = None
+    avg_return_pct: Optional[float] = None
+    unpriced: List[str] = Field(default_factory=list)
+    generated_at: datetime

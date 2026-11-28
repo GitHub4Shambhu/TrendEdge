@@ -276,6 +276,25 @@ export interface AlertEventsResponse {
   webhook_configured: boolean;
 }
 
+export interface ScoredSignal {
+  event: AlertEvent;
+  direction: "LONG" | "SHORT";
+  exit_price: number;
+  status: "OPEN" | "CLOSED";
+  return_pct: number;
+  correct: boolean;
+}
+
+export interface AlertScorecardResponse {
+  signals: ScoredSignal[];
+  scored: number;
+  hits: number;
+  hit_rate: number | null;
+  avg_return_pct: number | null;
+  unpriced: string[];
+  generated_at: string;
+}
+
 // ── Sector Rotation Types ───────────────────────────────────────
 
 export interface SectorPerformance {
@@ -544,6 +563,13 @@ class APIClient {
    */
   async checkAlertsNow(limit: number = 20): Promise<AlertEventsResponse> {
     return this.fetch<AlertEventsResponse>(`/alerts/check?limit=${limit}`, { method: "POST" });
+  }
+
+  /**
+   * Track record of past BULLISH/BEARISH alerts
+   */
+  async getAlertScorecard(): Promise<AlertScorecardResponse> {
+    return this.fetch<AlertScorecardResponse>("/alerts/scorecard");
   }
 
   // ── Sector Rotation Methods ───────────────────────────────

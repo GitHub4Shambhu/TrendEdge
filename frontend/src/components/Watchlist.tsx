@@ -15,6 +15,7 @@ import { mockWatchlist } from "@/lib/demoData";
 import { formatCurrency, formatPercent, getValueColor } from "@/lib/utils";
 import DataSourceBadge from "./DataSourceBadge";
 import SignalAlerts from "./SignalAlerts";
+import AlertScorecard from "./AlertScorecard";
 import { ConsensusBadge, SignalPill } from "./SignalBadges";
 
 function Score({ value, digits = 2 }: { value: number | null; digits?: number }) {
@@ -197,6 +198,7 @@ export default function Watchlist() {
       )}
 
       {synced && <SignalAlerts symbolsKey={symbolsKey} />}
+      {synced && <AlertScorecard symbolsKey={symbolsKey} />}
     </div>
   );
 }

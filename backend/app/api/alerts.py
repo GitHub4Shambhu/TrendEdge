@@ -7,7 +7,10 @@ check itself is started from the app lifespan (see ``run_alert_scheduler``).
 
 import asyncio
 from dataclasses import asdict
-from typing import Optional
+from datetime import datetime, timezone
+from typing import Dict, Iterable, Optional
+
+import yfinance as yf
 
 from fastapi import APIRouter, HTTPException, Query
 
@@ -16,12 +19,19 @@ from app.core.config import get_settings
 from app.schemas.momentum import (
     AlertEventResult,
     AlertEventsResponse,
+    AlertScorecardResponse,
+    ScoredSignalResult,
     AlertToggleRequest,
     SavedWatchlistEntry,
     SavedWatchlistResponse,
     SavedWatchlistUpdate,
 )
-from app.services.signal_alerts import Snapshot, get_signal_alert_service, is_market_open
+from app.services.signal_alerts import (
+    Snapshot,
+    get_signal_alert_service,
+    is_market_open,
+    score_events,
+)
 
 router = APIRouter(prefix="/alerts", tags=["Alerts"])
 
@@ -104,3 +114,59 @@ async def check_now(limit: int = Query(20, ge=1, le=100)):
     """Run the watchlist check immediately (ignores market hours)."""
     await get_signal_alert_service().check(analyze_snapshot)
     return _events_response(limit)
+
+
+SCORECARD_MAX_EVENTS = 500
+
+
+def _last_price(symbol: str) -> Optional[float]:
+    try:
+        price = yf.Ticker(symbol).fast_info["last_price"]
+    except Exception:
+        return None
+    return float(price) if price and price > 0 else None
+
+
+async def _fetch_prices(symbols: Iterable[str]) -> Dict[str, float]:
+    """Live prices for symbols the alert check no longer tracks."""
+    symbols = list(symbols)
+    prices = await asyncio.gather(*(asyncio.to_thread(_last_price, s) for s in symbols))
+    return {s: p for s, p in zip(symbols, prices) if p is not None}
+
+
+@router.get("/scorecard", response_model=AlertScorecardResponse)
+async def alert_scorecard():
+    """
+    Track record of BULLISH/BEARISH alerts.
+
+    Each call is held until the symbol's next signal change (CLOSED) or
+    priced at the latest check / live quote if it is still active (OPEN).
+    Returns are direction-adjusted, so a BEARISH call that fell is a hit.
+    """
+    store = get_signal_alert_service().store
+    events = store.recent_events(SCORECARD_MAX_EVENTS)
+    prices = store.latest_prices()
+    missing = {e.symbol for e in events if e.symbol not in prices}
+    if missing:
+        prices.update(await _fetch_prices(sorted(missing)))
+
+    card = score_events(events, prices)
+    return AlertScorecardResponse(
+        signals=[
+            ScoredSignalResult(
+                event=asdict(s.event),
+                direction=s.direction,
+                exit_price=round(s.exit_price, 2),
+                status=s.status,
+                return_pct=s.return_pct,
+                correct=s.correct,
+            )
+            for s in card.signals
+        ],
+        scored=card.scored,
+        hits=card.hits,
+        hit_rate=card.hit_rate,
+        avg_return_pct=card.avg_return_pct,
+        unpriced=card.unpriced,
+        generated_at=datetime.now(timezone.utc),
+    )
