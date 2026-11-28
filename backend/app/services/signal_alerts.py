@@ -75,6 +75,78 @@ class AlertEvent:
     notified: bool
 
 
+@dataclass
+class ScoredSignal:
+    """How one directional alert has played out since it fired."""
+    event: AlertEvent
+    direction: str          # LONG for BULLISH, SHORT for BEARISH
+    exit_price: float
+    status: str             # OPEN (still the latest signal) or CLOSED (superseded)
+    return_pct: float       # direction-adjusted: positive means the call was right
+    correct: bool
+
+
+@dataclass
+class Scorecard:
+    signals: List[ScoredSignal]
+    scored: int
+    hits: int
+    hit_rate: Optional[float]
+    avg_return_pct: Optional[float]
+    unpriced: List[str]
+
+
+_DIRECTION = {"BULLISH": ("LONG", 1), "BEARISH": ("SHORT", -1)}
+
+
+def score_events(events: List[AlertEvent], current_prices: Dict[str, float]) -> Scorecard:
+    """
+    Score each BULLISH/BEARISH alert.
+
+    A signal stays active until the next event for the same symbol; its exit
+    price is that event's price (CLOSED), or the current price if nothing has
+    superseded it yet (OPEN).  MIXED/NEUTRAL events are not calls, so they are
+    only used as exits.
+    """
+    ordered = sorted(events, key=lambda e: (e.created_at, e.id))
+    next_price: Dict[int, float] = {}
+    last_by_symbol: Dict[str, AlertEvent] = {}
+    for e in ordered:
+        prev = last_by_symbol.get(e.symbol)
+        if prev is not None:
+            next_price[prev.id] = e.price
+        last_by_symbol[e.symbol] = e
+
+    signals: List[ScoredSignal] = []
+    unpriced: List[str] = []
+    for e in ordered:
+        if e.current not in _DIRECTION or e.price <= 0:
+            continue
+        direction, sign = _DIRECTION[e.current]
+        if e.id in next_price:
+            exit_price, status = next_price[e.id], "CLOSED"
+        elif current_prices.get(e.symbol, 0) > 0:
+            exit_price, status = current_prices[e.symbol], "OPEN"
+        else:
+            if e.symbol not in unpriced:
+                unpriced.append(e.symbol)
+            continue
+        ret = sign * (exit_price / e.price - 1) * 100
+        signals.append(ScoredSignal(e, direction, exit_price, status, round(ret, 2), ret > 0))
+
+    signals.reverse()  # newest first, like the event feed
+    hits = sum(s.correct for s in signals)
+    n = len(signals)
+    return Scorecard(
+        signals=signals,
+        scored=n,
+        hits=hits,
+        hit_rate=round(hits / n * 100, 1) if n else None,
+        avg_return_pct=round(sum(s.return_pct for s in signals) / n, 2) if n else None,
+        unpriced=unpriced,
+    )
+
+
 Analyzer = Callable[[str], Awaitable[Optional[Snapshot]]]
 
 
@@ -175,6 +247,12 @@ class SignalAlertStore:
             self._conn.executemany(
                 "UPDATE alert_events SET notified = 1 WHERE id = ?", [(i,) for i in event_ids]
             )
+
+    def latest_prices(self) -> Dict[str, float]:
+        """Price seen by the most recent check for each watchlist symbol."""
+        with self._lock:
+            rows = self._conn.execute("SELECT symbol, price FROM signal_state").fetchall()
+        return {r["symbol"]: r["price"] for r in rows}
 
     def recent_events(self, limit: int = 20) -> List[AlertEvent]:
         with self._lock:
