@@ -40,6 +40,8 @@ from app.schemas.momentum import (
     SectorRotationResponse,
     PerformanceRowResult,
     PerformanceComparisonResponse,
+    MoneyFlowResponse,
+    MoneyFlowBatchResponse,
 )
 from app.services.momentum_service import get_momentum_service
 from app.services.sentiment_service import get_sentiment_service
@@ -1057,6 +1059,7 @@ from app.services.transformer_trend import get_transformer_service
 from app.services.sector_neutral import get_sector_neutral_service
 from app.services.crash_protection import get_crash_protection_service
 from app.services.order_flow import get_ofi_service
+from app.services.money_flow import get_money_flow_service, window_to_dict, MoneyFlowResult
 from app.services.gnn_contagion import get_gnn_service
 from app.services.stock_universe import get_quick_scan_universe as _quick_universe
 
@@ -1568,6 +1571,61 @@ async def watchlist(
 
     ds = "stale" if any(i.data_source == "stale" for i in items) else "live"
     return WatchlistResponse(items=items, not_found=not_found, data_source=ds)
+
+
+# ============================================================================
+# Money Flow Endpoints
+# ============================================================================
+
+def _money_flow_response(r: MoneyFlowResult) -> MoneyFlowResponse:
+    return MoneyFlowResponse(
+        symbol=r.symbol,
+        price=r.price,
+        day=window_to_dict(r.windows["day"]),
+        week=window_to_dict(r.windows["week"]),
+        month=window_to_dict(r.windows["month"]),
+        mfi_14=r.mfi_14,
+        cmf_20=r.cmf_20,
+        series=r.series,
+        session_in_progress=r.session_in_progress,
+        data_source=r.data_source,
+        timestamp=r.timestamp,
+    )
+
+
+@router.get("/money-flow", response_model=MoneyFlowBatchResponse)
+async def money_flow_batch(
+    symbols: str = Query(..., description="Comma-separated ticker symbols (max 25)"),
+):
+    """Estimated day / week / month money flow for several tickers at once."""
+    symbol_list = list(dict.fromkeys(s.strip().upper() for s in symbols.split(",") if s.strip()))
+    if not symbol_list:
+        raise HTTPException(status_code=400, detail="At least one symbol is required")
+    if len(symbol_list) > 25:
+        raise HTTPException(status_code=400, detail="Maximum 25 symbols allowed")
+
+    results = await get_money_flow_service().analyze_many(symbol_list)
+    return MoneyFlowBatchResponse(
+        items=[_money_flow_response(r) for r in results if r.data_source == "live"],
+        not_found=[r.symbol for r in results if r.data_source != "live"],
+    )
+
+
+@router.get("/money-flow/{symbol}", response_model=MoneyFlowResponse)
+async def money_flow_symbol(symbol: str):
+    """
+    Estimated money flow into / out of a stock or ETF over the last day,
+    week (5 sessions) and month (21 sessions).
+
+    Each day's dollar volume is split into inflow and outflow by where the
+    close sits in the day's range (Chaikin multiplier).  Also returns the
+    Money Flow Index (14), Chaikin Money Flow (20) and 30 days of daily net
+    flow.  Estimated from price and volume -- not real order data.
+    """
+    r = await get_money_flow_service().analyze(symbol)
+    if r.data_source != "live":
+        raise HTTPException(status_code=404, detail=f"No money flow data for symbol: {symbol}")
+    return _money_flow_response(r)
 
 
 # ============================================================================

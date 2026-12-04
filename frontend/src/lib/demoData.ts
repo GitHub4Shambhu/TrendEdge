@@ -9,6 +9,12 @@
 import type {
   Consensus,
   EngineSignal,
+  FlowLabel,
+  FlowWindowName,
+  MoneyFlowBar,
+  MoneyFlowBatchResponse,
+  MoneyFlowResponse,
+  MoneyFlowWindow,
   SectorRotationResponse,
   SymbolLookupResponse,
   WatchlistItem,
@@ -184,6 +190,86 @@ export function mockWatchlist(symbols: string[]): WatchlistResponse {
     };
   });
   return { items, not_found: [], scanned_at: new Date().toISOString() };
+}
+
+// ── Money flow ─────────────────────────────────────────────────
+
+const FLOW_THRESHOLDS: Record<FlowWindowName, [number, number]> = {
+  day: [0.15, 0.5],
+  week: [0.07, 0.22],
+  month: [0.035, 0.11],
+};
+
+function flowLabel(window: FlowWindowName, ratio: number): FlowLabel {
+  const [inflow, strong] = FLOW_THRESHOLDS[window];
+  if (ratio >= strong) return "STRONG_INFLOW";
+  if (ratio >= inflow) return "INFLOW";
+  if (ratio <= -strong) return "STRONG_OUTFLOW";
+  if (ratio <= -inflow) return "OUTFLOW";
+  return "NEUTRAL";
+}
+
+/** 30 sessions of plausible daily flows; windows are sums of the same bars. */
+export function mockMoneyFlow(rawSymbol: string): MoneyFlowResponse {
+  const symbol = rawSymbol.trim().toUpperCase();
+  const rand = rngFor(`${symbol}:flow`);
+  const price = DEMO_PRICES[symbol] ?? r2(20 + rand() * 400);
+  const avgDollarVolume = (0.3 + rand() * 20) * 1e9;
+  const bias = (rand() - 0.5) * 0.4; // per-symbol drift toward inflow or outflow
+
+  const series: MoneyFlowBar[] = [];
+  const day = new Date();
+  while (series.length < 30) {
+    if (day.getDay() !== 0 && day.getDay() !== 6) {
+      const dollarVolume = avgDollarVolume * (0.6 + rand() * 0.9);
+      const ratio = Math.max(-1, Math.min(1, bias + (rand() - 0.5) * 1.4));
+      series.unshift({
+        date: day.toISOString().slice(0, 10),
+        net_flow: Math.round(dollarVolume * ratio),
+        dollar_volume: Math.round(dollarVolume),
+        flow_ratio: r2(ratio * 100) / 100,
+      });
+    }
+    day.setDate(day.getDate() - 1);
+  }
+
+  const windowOf = (window: FlowWindowName, days: number): MoneyFlowWindow => {
+    const bars = series.slice(-days);
+    const net = bars.reduce((a, b) => a + b.net_flow, 0);
+    const total = bars.reduce((a, b) => a + b.dollar_volume, 0);
+    const ratio = total > 0 ? net / total : 0;
+    return {
+      window,
+      days,
+      inflow: Math.round((total + net) / 2),
+      outflow: Math.round((total - net) / 2),
+      net_flow: net,
+      dollar_volume: total,
+      flow_ratio: Math.round(ratio * 10000) / 10000,
+      zscore: r2((ratio / FLOW_THRESHOLDS[window][1]) * 1.2),
+      label: flowLabel(window, ratio),
+      start_date: bars[0].date,
+      end_date: bars[bars.length - 1].date,
+    };
+  };
+
+  return {
+    symbol,
+    price,
+    day: windowOf("day", 1),
+    week: windowOf("week", 5),
+    month: windowOf("month", 21),
+    mfi_14: Math.round((50 + bias * 80 + (rand() - 0.5) * 30) * 10) / 10,
+    cmf_20: Math.round((bias * 0.5 + (rand() - 0.5) * 0.2) * 10000) / 10000,
+    series,
+    session_in_progress: false,
+    data_source: "live",
+    timestamp: new Date().toISOString(),
+  };
+}
+
+export function mockMoneyFlowBatch(symbols: string[]): MoneyFlowBatchResponse {
+  return { items: symbols.map(mockMoneyFlow), not_found: [] };
 }
 
 // Returns/RS/score from a real /sector-rotation response (Oct 2026); prices illustrative

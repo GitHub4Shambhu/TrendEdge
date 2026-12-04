@@ -113,3 +113,16 @@ export function formatRelativeTime(date: string | Date): string {
   if (diffHours < 24) return `${diffHours}h ago`;
   return then.toLocaleDateString();
 }
+
+/**
+ * Compact signed dollars: +$1.24B, -$340M, $0. Pass signed=false for totals.
+ */
+export function formatMoneyCompact(value: number, signed: boolean = true): string {
+  const abs = Math.abs(value);
+  const units: [number, string][] = [[1e12, "T"], [1e9, "B"], [1e6, "M"], [1e3, "K"]];
+  const [div, suffix] = units.find(([d]) => abs >= d) ?? [1, ""];
+  const scaled = abs / div;
+  const digits = scaled >= 100 || div === 1 ? 0 : scaled >= 10 ? 1 : 2;
+  const sign = !signed || value === 0 ? (value < 0 ? "-" : "") : value > 0 ? "+" : "-";
+  return `${sign}$${scaled.toFixed(digits)}${suffix}`;
+}
