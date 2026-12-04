@@ -95,6 +95,10 @@ class MoneyFlowResult:
     cmf_20: Optional[float] = None
     series: List[dict] = field(default_factory=list)   # [{date, net_flow, flow_ratio, dollar_volume}]
     session_in_progress: bool = False   # last bar is today's unfinished session
+    # Week window over completed sessions only (excludes an unfinished day);
+    # used by alerts so the result can't flicker during the session
+    completed_week: Optional[FlowWindow] = None
+    completed_session: Optional[str] = None
     data_source: str = "live"     # live / error
     timestamp: datetime = field(default_factory=datetime.utcnow)
 
@@ -237,6 +241,10 @@ def compute_money_flow(symbol: str, daily: pd.DataFrame,
 
     result.price = round(float(_clean(daily)["Close"].iloc[-1]), 2)
     result.session_in_progress = session_in_progress(flows.index[-1], now)
+    completed = flows.iloc[:-1] if result.session_in_progress else flows
+    if len(completed) >= MIN_BARS:
+        result.completed_week = window_flow(completed, "week")
+        result.completed_session = _date(completed.index[-1])
     result.windows = {w: window_flow(flows, w) for w in WINDOWS}
     mfi = money_flow_index(daily)
     cmf = chaikin_money_flow(daily)

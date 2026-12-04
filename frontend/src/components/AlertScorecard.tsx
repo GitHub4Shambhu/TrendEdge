@@ -4,12 +4,14 @@
  * How past BULLISH/BEARISH watchlist alerts have performed. A call is held
  * until the symbol's next signal change (closed) or priced live (open).
  * Returns are direction-adjusted: a BEARISH call that fell counts as a win.
+ * Calls are also split by whether the week's money flow agreed when they
+ * fired, to show whether flow adds anything to the signal.
  */
 
 "use client";
 
 import { useEffect, useState } from "react";
-import { apiClient, AlertScorecardResponse } from "@/lib/api";
+import { apiClient, AlertScorecardResponse, ScoreSummary } from "@/lib/api";
 import { cn, formatCurrency, formatPercent, formatRelativeTime, getValueColor } from "@/lib/utils";
 import { ConsensusBadge } from "./SignalBadges";
 
@@ -20,6 +22,40 @@ function Stat({ label, value, className }: { label: string; value: string; class
     <div className="bg-gray-800/60 rounded-lg px-3 py-2">
       <div className="text-[10px] uppercase tracking-wide text-gray-500">{label}</div>
       <div className={cn("text-lg font-semibold tabular-nums text-white", className)}>{value}</div>
+    </div>
+  );
+}
+
+const FLOW_GROUPS: { key: "agrees" | "contradicts" | "no_flow"; label: string; hint: string }[] = [
+  { key: "agrees", label: "Flow agreed", hint: "Inflow behind a BULLISH call, or outflow behind a BEARISH one" },
+  { key: "contradicts", label: "Flow contradicted", hint: "Outflow behind a BULLISH call, or inflow behind a BEARISH one" },
+  { key: "no_flow", label: "No flow signal", hint: "Neutral week flow, or the call fired before flow was recorded" },
+];
+
+function FlowSplit({ byFlow }: { byFlow: AlertScorecardResponse["by_flow"] }) {
+  const groups = FLOW_GROUPS.map((g) => ({ ...g, s: byFlow?.[g.key] })).filter(
+    (g): g is typeof g & { s: ScoreSummary } => !!g.s && g.s.scored > 0
+  );
+  if (groups.length === 0) return null;
+  return (
+    <div className="mb-3">
+      <div className="text-[10px] uppercase tracking-wide text-gray-500 mb-1">By money flow when the alert fired</div>
+      <div className="flex flex-wrap gap-x-5 gap-y-1 text-xs">
+        {groups.map(({ key, label, hint, s }) => (
+          <span key={key} title={hint} className="text-gray-400">
+            {label}{" "}
+            <span className="text-gray-200 font-medium tabular-nums">
+              {s.hits}/{s.scored}
+              {s.hit_rate !== null && ` · ${s.hit_rate.toFixed(0)}%`}
+            </span>
+            {s.avg_return_pct !== null && (
+              <span className={cn("tabular-nums ml-1", getValueColor(s.avg_return_pct))}>
+                {formatPercent(s.avg_return_pct)}
+              </span>
+            )}
+          </span>
+        ))}
+      </div>
     </div>
   );
 }
@@ -82,6 +118,8 @@ export default function AlertScorecard({ symbolsKey }: { symbolsKey: string }) {
               />
               <Stat label="Calls scored" value={`${data.hits}/${data.scored}`} />
             </div>
+
+            <FlowSplit byFlow={data.by_flow} />
 
             <div className="overflow-x-auto">
               <table className="w-full text-sm">

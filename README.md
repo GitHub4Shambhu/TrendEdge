@@ -170,6 +170,21 @@ baseline, and results built on stale/mock data are ignored. Alerts show in the
 Watchlist's "Recent signal changes" feed and, if a webhook is set, are posted
 to Slack or Discord.
 
+Money flow in alerts:
+
+- Each consensus change records the week's estimated money flow and whether
+  it **agrees** with the new signal (inflow behind BULLISH, outflow behind
+  BEARISH) or **contradicts** it.
+- A separate, informational **unusual money flow** alert fires when a
+  ticker's week flow moves more than 2σ from its past-year normal. It is judged
+  on completed sessions only, so it fires at most once per session.
+- Unusual-flow alerts are not scored as calls. A backtest over 73 tickers
+  found no standalone edge: hit rates of 45–55% and returns in line with
+  market drift. Instead, the scorecard splits BULLISH/BEARISH calls by whether
+  flow agreed, to show whether flow adds anything to the signal.
+- Existing alert databases gain the new columns in place on first start;
+  their data is kept.
+
 ```env
 ALERT_CHECK_ENABLED=true
 ALERT_CHECK_MINUTES=30

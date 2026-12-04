@@ -258,16 +258,39 @@ export interface SavedWatchlistResponse {
   symbols: SavedWatchlistEntry[];
 }
 
-export interface AlertEvent {
+export type UnusualFlow = "NORMAL" | "UNUSUAL_INFLOW" | "UNUSUAL_OUTFLOW";
+
+interface AlertEventBase {
   id: number;
   symbol: string;
-  previous: Consensus;
-  current: Consensus;
   price: number;
   message: string;
   created_at: string;
   notified: boolean;
+  flow_net: number | null;
+  flow_ratio: number | null;
+  flow_z: number | null;
 }
+
+/** Multi-engine consensus change, with the week's money flow when it fired */
+export interface ConsensusAlertEvent extends AlertEventBase {
+  kind: "consensus";
+  previous: Consensus;
+  current: Consensus;
+  flow_label: FlowLabel | null;
+  flow_agreement: "agrees" | "contradicts" | null;
+}
+
+/** Informational: week money flow became unusual (|z| >= 2) for the ticker */
+export interface FlowAlertEvent extends AlertEventBase {
+  kind: "flow";
+  previous: UnusualFlow;
+  current: UnusualFlow;
+  flow_label: UnusualFlow;
+  flow_agreement: null;
+}
+
+export type AlertEvent = ConsensusAlertEvent | FlowAlertEvent;
 
 export interface AlertEventsResponse {
   events: AlertEvent[];
@@ -276,8 +299,15 @@ export interface AlertEventsResponse {
   webhook_configured: boolean;
 }
 
+export interface ScoreSummary {
+  scored: number;
+  hits: number;
+  hit_rate: number | null;
+  avg_return_pct: number | null;
+}
+
 export interface ScoredSignal {
-  event: AlertEvent;
+  event: ConsensusAlertEvent;
   direction: "LONG" | "SHORT";
   exit_price: number;
   status: "OPEN" | "CLOSED";
@@ -292,6 +322,8 @@ export interface AlertScorecardResponse {
   hit_rate: number | null;
   avg_return_pct: number | null;
   unpriced: string[];
+  /** Calls split by whether money flow agreed when they fired */
+  by_flow: Partial<Record<"agrees" | "contradicts" | "no_flow", ScoreSummary>>;
   generated_at: string;
 }
 
