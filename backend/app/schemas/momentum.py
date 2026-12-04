@@ -470,7 +470,7 @@ class AlertToggleRequest(BaseModel):
 
 
 class AlertEventResult(BaseModel):
-    """A consensus change detected by the scheduled check."""
+    """A consensus change, or an unusual money flow alert, from the scheduled check."""
     id: int
     symbol: str
     previous: str
@@ -479,6 +479,12 @@ class AlertEventResult(BaseModel):
     message: str
     created_at: datetime
     notified: bool = False
+    kind: str = Field("consensus", description="consensus or flow")
+    flow_label: Optional[str] = None
+    flow_net: Optional[float] = None
+    flow_ratio: Optional[float] = None
+    flow_z: Optional[float] = None
+    flow_agreement: Optional[str] = Field(None, description="agrees / contradicts (consensus events)")
 
 
 class AlertEventsResponse(BaseModel):
@@ -498,6 +504,13 @@ class ScoredSignalResult(BaseModel):
     correct: bool
 
 
+class ScoreSummaryResult(BaseModel):
+    scored: int = 0
+    hits: int = 0
+    hit_rate: Optional[float] = None
+    avg_return_pct: Optional[float] = None
+
+
 class AlertScorecardResponse(BaseModel):
     """Track record of watchlist signal changes."""
     signals: List[ScoredSignalResult] = Field(default_factory=list)
@@ -506,6 +519,9 @@ class AlertScorecardResponse(BaseModel):
     hit_rate: Optional[float] = None
     avg_return_pct: Optional[float] = None
     unpriced: List[str] = Field(default_factory=list)
+    by_flow: Dict[str, ScoreSummaryResult] = Field(
+        default_factory=dict, description="Calls split by money flow: agrees / contradicts / no_flow"
+    )
     generated_at: datetime
 
 

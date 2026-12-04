@@ -21,12 +21,15 @@ from app.schemas.momentum import (
     AlertEventsResponse,
     AlertScorecardResponse,
     ScoredSignalResult,
+    ScoreSummaryResult,
     AlertToggleRequest,
     SavedWatchlistEntry,
     SavedWatchlistResponse,
     SavedWatchlistUpdate,
 )
+from app.services.money_flow import MoneyFlowResult, get_money_flow_service
 from app.services.signal_alerts import (
+    FlowContext,
     Snapshot,
     get_signal_alert_service,
     is_market_open,
@@ -36,11 +39,37 @@ from app.services.signal_alerts import (
 router = APIRouter(prefix="/alerts", tags=["Alerts"])
 
 
+def flow_context(mf: Optional[MoneyFlowResult]) -> Optional[FlowContext]:
+    """Week money flow for the alert check; None if it couldn't be computed."""
+    if mf is None or mf.data_source != "live" or "week" not in mf.windows:
+        return None
+    week = mf.windows["week"]
+    done = mf.completed_week
+    return FlowContext(
+        label=week.label,
+        net_flow=week.net_flow,
+        flow_ratio=week.flow_ratio,
+        zscore=week.zscore,
+        session=mf.completed_session if done else None,
+        session_zscore=done.zscore if done else None,
+        session_net_flow=done.net_flow if done else 0.0,
+        session_flow_ratio=done.flow_ratio if done else 0.0,
+    )
+
+
 async def analyze_snapshot(symbol: str) -> Optional[Snapshot]:
-    """Adapt the multi-engine lookup to what the alert check compares."""
-    r = await _analyze_all_engines(symbol)
+    """Adapt the multi-engine lookup (plus week money flow) to what the alert check compares."""
+    r, mf = await asyncio.gather(
+        _analyze_all_engines(symbol),
+        get_money_flow_service().analyze(symbol),
+        return_exceptions=True,
+    )
+    if isinstance(r, BaseException):
+        raise r
     if r is None:
         return None
+    # Money flow is context: if it fails, the consensus check still runs
+    flow = None if isinstance(mf, BaseException) else flow_context(mf)
     return Snapshot(
         symbol=r.symbol,
         consensus=r.consensus,
@@ -48,6 +77,7 @@ async def analyze_snapshot(symbol: str) -> Optional[Snapshot]:
         buy_votes=r.buy_votes,
         sell_votes=r.sell_votes,
         stale=r.data_source == "stale",
+        flow=flow,
     )
 
 
@@ -105,7 +135,7 @@ def _events_response(limit: int) -> AlertEventsResponse:
 
 @router.get("/events", response_model=AlertEventsResponse)
 async def alert_events(limit: int = Query(20, ge=1, le=100)):
-    """Most recent consensus changes, newest first."""
+    """Most recent consensus changes and unusual money flow alerts, newest first."""
     return _events_response(limit)
 
 
@@ -144,7 +174,7 @@ async def alert_scorecard():
     Returns are direction-adjusted, so a BEARISH call that fell is a hit.
     """
     store = get_signal_alert_service().store
-    events = store.recent_events(SCORECARD_MAX_EVENTS)
+    events = store.recent_events(SCORECARD_MAX_EVENTS, kind="consensus")
     prices = store.latest_prices()
     missing = {e.symbol for e in events if e.symbol not in prices}
     if missing:
@@ -168,5 +198,6 @@ async def alert_scorecard():
         hit_rate=card.hit_rate,
         avg_return_pct=card.avg_return_pct,
         unpriced=card.unpriced,
+        by_flow={k: ScoreSummaryResult(**asdict(v)) for k, v in card.by_flow.items()},
         generated_at=datetime.now(timezone.utc),
     )
