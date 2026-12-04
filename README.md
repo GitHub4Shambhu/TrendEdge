@@ -108,6 +108,7 @@ Access the application:
 | `/api/v1/dashboard/symbol/{symbol}` | GET | Detailed analysis for single symbol |
 | `/api/v1/dashboard/money-flow/{symbol}` | GET | Estimated day / week / month money flow, MFI(14), CMF(20), 30-day daily net flow |
 | `/api/v1/dashboard/money-flow?symbols=` | GET | Money flow for up to 25 symbols (used by the Watchlist) |
+| `/api/v1/dashboard/money-flow/leaders` | GET | Top inflows / outflows across the scan universe (`window=day\|week\|month`, `rank_by=dollars\|ratio`, `limit` ≤ 25) |
 | `/api/v1/alerts/watchlist` | GET / PUT | Saved watchlist (what the alert check scores) |
 | `/api/v1/alerts/watchlist/{symbol}` | PATCH | Turn signal-change alerts on/off for one symbol |
 | `/api/v1/alerts/events` | GET | Recent consensus changes, newest first |
@@ -149,8 +150,11 @@ week (5 sessions) and month (21 sessions). Each day's dollar volume
 in its range (Chaikin multiplier: a close at the high is all inflow, at the
 low all outflow). Each window reports inflow, outflow, net flow, flow ratio
 (net ÷ dollars traded) and a z-score against the same-length windows of the
-past year. Shown in the symbol deep-dive and as a Watchlist column; it does
-not vote in the engine consensus.
+past year. Shown in the symbol deep-dive, as a Watchlist column, and in the
+dashboard's Money Flow Leaders section: top inflows and outflows across the
+quick-scan stocks and sector/thematic ETFs (73 tickers), ranked by net dollars
+(favours the most-traded names) or by % of volume (favours one-sided flow).
+It does not vote in the engine consensus.
 
 This is an estimate from daily price and volume, not real order data. True
 ETF creation/redemption flows aren't available from yfinance, and Yahoo's

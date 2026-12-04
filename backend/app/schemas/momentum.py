@@ -553,3 +553,27 @@ class MoneyFlowResponse(BaseModel):
 class MoneyFlowBatchResponse(BaseModel):
     items: List[MoneyFlowResponse] = Field(default_factory=list)
     not_found: List[str] = Field(default_factory=list)
+
+
+class MoneyFlowLeader(BaseModel):
+    """One row of the money flow leaders lists."""
+    symbol: str
+    asset_type: str = "stock"     # stock / etf
+    price: float = 0.0
+    net_flow: float = 0.0
+    dollar_volume: float = 0.0
+    flow_ratio: float = 0.0
+    zscore: Optional[float] = None
+    label: str = "NEUTRAL"
+
+
+class MoneyFlowLeadersResponse(BaseModel):
+    """Top inflows and outflows across the scan universe for one window."""
+    window: str
+    rank_by: str
+    inflows: List[MoneyFlowLeader] = Field(default_factory=list)
+    outflows: List[MoneyFlowLeader] = Field(default_factory=list)
+    scanned: int = 0
+    failed: List[str] = Field(default_factory=list)
+    session_in_progress: bool = False
+    timestamp: datetime

@@ -42,6 +42,8 @@ from app.schemas.momentum import (
     PerformanceComparisonResponse,
     MoneyFlowResponse,
     MoneyFlowBatchResponse,
+    MoneyFlowLeader,
+    MoneyFlowLeadersResponse,
 )
 from app.services.momentum_service import get_momentum_service
 from app.services.sentiment_service import get_sentiment_service
@@ -1059,7 +1061,14 @@ from app.services.transformer_trend import get_transformer_service
 from app.services.sector_neutral import get_sector_neutral_service
 from app.services.crash_protection import get_crash_protection_service
 from app.services.order_flow import get_ofi_service
-from app.services.money_flow import get_money_flow_service, window_to_dict, MoneyFlowResult
+from app.services.money_flow import (
+    get_money_flow_service,
+    window_to_dict,
+    rank_leaders,
+    MoneyFlowResult,
+    RANK_BY,
+    WINDOWS as FLOW_WINDOWS,
+)
 from app.services.gnn_contagion import get_gnn_service
 from app.services.stock_universe import get_quick_scan_universe as _quick_universe
 
@@ -1608,6 +1617,56 @@ async def money_flow_batch(
     return MoneyFlowBatchResponse(
         items=[_money_flow_response(r) for r in results if r.data_source == "live"],
         not_found=[r.symbol for r in results if r.data_source != "live"],
+    )
+
+
+@router.get("/money-flow/leaders", response_model=MoneyFlowLeadersResponse)
+async def money_flow_leaders(
+    window: str = Query("week", description="day, week or month"),
+    rank_by: str = Query("dollars", description="dollars (net $) or ratio (net / dollars traded)"),
+    limit: int = Query(10, ge=1, le=25),
+):
+    """
+    Top money inflows and outflows across the quick-scan stocks and the
+    sector / thematic ETFs.  Ranking by dollars favours the most-traded
+    names; ranking by ratio favours one-sided flow regardless of size.
+    """
+    if window not in FLOW_WINDOWS:
+        raise HTTPException(status_code=400, detail=f"window must be one of {list(FLOW_WINDOWS)}")
+    if rank_by not in RANK_BY:
+        raise HTTPException(status_code=400, detail=f"rank_by must be one of {list(RANK_BY)}")
+    if not 1 <= limit <= 25:
+        raise HTTPException(status_code=400, detail="limit must be between 1 and 25")
+
+    etfs = get_sector_etfs()
+    universe = list(dict.fromkeys(_quick_universe() + etfs))
+    results = await get_money_flow_service().analyze_many(universe)
+    inflows, outflows = rank_leaders(results, window, rank_by, limit)
+    etf_set = set(etfs)
+
+    def row(r: MoneyFlowResult) -> MoneyFlowLeader:
+        w = window_to_dict(r.windows[window])
+        return MoneyFlowLeader(
+            symbol=r.symbol,
+            asset_type="etf" if r.symbol in etf_set else "stock",
+            price=r.price,
+            net_flow=w["net_flow"],
+            dollar_volume=w["dollar_volume"],
+            flow_ratio=w["flow_ratio"],
+            zscore=w["zscore"],
+            label=w["label"],
+        )
+
+    live = [r for r in results if r.data_source == "live"]
+    return MoneyFlowLeadersResponse(
+        window=window,
+        rank_by=rank_by,
+        inflows=[row(r) for r in inflows],
+        outflows=[row(r) for r in outflows],
+        scanned=len(live),
+        failed=[r.symbol for r in results if r.data_source != "live"],
+        session_in_progress=any(r.session_in_progress for r in live),
+        timestamp=datetime.utcnow(),
     )
 
 

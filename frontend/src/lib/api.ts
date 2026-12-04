@@ -399,6 +399,30 @@ export interface MoneyFlowBatchResponse {
   not_found: string[];
 }
 
+export type FlowRankBy = "dollars" | "ratio";
+
+export interface MoneyFlowLeader {
+  symbol: string;
+  asset_type: "stock" | "etf";
+  price: number;
+  net_flow: number;
+  dollar_volume: number;
+  flow_ratio: number;
+  zscore: number | null;
+  label: FlowLabel;
+}
+
+export interface MoneyFlowLeadersResponse {
+  window: FlowWindowName;
+  rank_by: FlowRankBy;
+  inflows: MoneyFlowLeader[];
+  outflows: MoneyFlowLeader[];
+  scanned: number;
+  failed: string[];
+  session_in_progress: boolean;
+  timestamp: string;
+}
+
 class APIClient {
   private baseUrl: string;
 
@@ -592,6 +616,19 @@ class APIClient {
   async getMoneyFlowBatch(symbols: string[]): Promise<MoneyFlowBatchResponse> {
     return this.fetch<MoneyFlowBatchResponse>(
       `/dashboard/money-flow?symbols=${encodeURIComponent(symbols.join(","))}`
+    );
+  }
+
+  /**
+   * Top money inflows and outflows across the scan universe
+   */
+  async getMoneyFlowLeaders(
+    window: FlowWindowName = "week",
+    rankBy: FlowRankBy = "dollars",
+    limit: number = 10
+  ): Promise<MoneyFlowLeadersResponse> {
+    return this.fetch<MoneyFlowLeadersResponse>(
+      `/dashboard/money-flow/leaders?window=${window}&rank_by=${rankBy}&limit=${limit}`
     );
   }
 

@@ -10,7 +10,10 @@ import type {
   Consensus,
   EngineSignal,
   FlowLabel,
+  FlowRankBy,
   FlowWindowName,
+  MoneyFlowLeader,
+  MoneyFlowLeadersResponse,
   MoneyFlowBar,
   MoneyFlowBatchResponse,
   MoneyFlowResponse,
@@ -264,6 +267,48 @@ export function mockMoneyFlow(rawSymbol: string): MoneyFlowResponse {
     series,
     session_in_progress: false,
     data_source: "live",
+    timestamp: new Date().toISOString(),
+  };
+}
+
+const DEMO_FLOW_STOCKS = [
+  "AAPL", "MSFT", "NVDA", "AMZN", "META", "GOOGL", "TSLA", "AMD", "NFLX", "CRM",
+  "ORCL", "INTC", "PLTR", "COIN", "SHOP", "UBER", "MU", "AVGO", "JPM", "XOM",
+];
+const DEMO_FLOW_ETFS = [
+  "SPY", "QQQ", "IWM", "DIA", "XLK", "XLF", "XLE", "XLV", "SMH", "ARKK", "GLD", "SLV", "TLT", "HYG",
+];
+
+/** Leaders ranked from per-symbol demo flows, using the backend's rules. */
+export function mockMoneyFlowLeaders(
+  window: FlowWindowName = "week",
+  rankBy: FlowRankBy = "dollars",
+  limit: number = 10
+): MoneyFlowLeadersResponse {
+  const etfs = new Set(DEMO_FLOW_ETFS);
+  const rows: MoneyFlowLeader[] = [...DEMO_FLOW_STOCKS, ...DEMO_FLOW_ETFS].map((s) => {
+    const f = mockMoneyFlow(s);
+    const w = f[window];
+    return {
+      symbol: s,
+      asset_type: etfs.has(s) ? "etf" : "stock",
+      price: f.price,
+      net_flow: w.net_flow,
+      dollar_volume: w.dollar_volume,
+      flow_ratio: w.flow_ratio,
+      zscore: w.zscore,
+      label: w.label,
+    };
+  });
+  const key = (r: MoneyFlowLeader) => (rankBy === "dollars" ? r.net_flow : r.flow_ratio);
+  return {
+    window,
+    rank_by: rankBy,
+    inflows: rows.filter((r) => r.net_flow > 0).sort((a, b) => key(b) - key(a)).slice(0, limit),
+    outflows: rows.filter((r) => r.net_flow < 0).sort((a, b) => key(a) - key(b)).slice(0, limit),
+    scanned: rows.length,
+    failed: [],
+    session_in_progress: false,
     timestamp: new Date().toISOString(),
   };
 }

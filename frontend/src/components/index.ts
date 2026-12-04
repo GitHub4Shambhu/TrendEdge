@@ -16,6 +16,7 @@ export { default as MarketCapMomentum } from "./MarketCapMomentum";
 export { default as SymbolSearch } from "./SymbolSearch";
 export { default as Watchlist } from "./Watchlist";
 export { default as MoneyFlow } from "./MoneyFlow";
+export { default as MoneyFlowLeaders } from "./MoneyFlowLeaders";
 export { default as SectorRotation } from "./SectorRotation";
 export { SignalPill, ConsensusBadge } from "./SignalBadges";
 export type { StockPerformanceData } from "./StockComparison";

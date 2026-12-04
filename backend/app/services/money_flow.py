@@ -333,3 +333,35 @@ def window_to_dict(w: FlowWindow) -> dict:
         "start_date": w.start_date,
         "end_date": w.end_date,
     }
+
+
+# ---------------------------------------------------------------------------
+# Leaders across a universe
+# ---------------------------------------------------------------------------
+
+RANK_BY = ("dollars", "ratio")
+
+
+def rank_leaders(results: List[MoneyFlowResult], window: str, rank_by: str = "dollars",
+                 limit: int = 10) -> Tuple[List[MoneyFlowResult], List[MoneyFlowResult]]:
+    """
+    Top inflows and top outflows for one window.
+
+    ``dollars`` ranks by net flow in $ (favours the most-traded names);
+    ``ratio`` ranks by net flow as a share of dollars traded (favours
+    one-sided flow regardless of size).  Only live results count; a name
+    appears as an inflow only with positive net flow, and vice versa.
+    """
+    if window not in WINDOWS:
+        raise ValueError(f"window must be one of {list(WINDOWS)}")
+    if rank_by not in RANK_BY:
+        raise ValueError(f"rank_by must be one of {list(RANK_BY)}")
+
+    def key(r: MoneyFlowResult) -> float:
+        w = r.windows[window]
+        return w.net_flow if rank_by == "dollars" else w.flow_ratio
+
+    live = [r for r in results if r.data_source == "live" and window in r.windows]
+    inflows = sorted((r for r in live if r.windows[window].net_flow > 0), key=key, reverse=True)
+    outflows = sorted((r for r in live if r.windows[window].net_flow < 0), key=key)
+    return inflows[:limit], outflows[:limit]

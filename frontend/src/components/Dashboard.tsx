@@ -20,6 +20,7 @@ import DataSourceBadge from "@/components/DataSourceBadge";
 import SymbolSearch from "@/components/SymbolSearch";
 import Watchlist from "@/components/Watchlist";
 import SectorRotation from "@/components/SectorRotation";
+import MoneyFlowLeaders from "@/components/MoneyFlowLeaders";
 import { formatRelativeTime } from "@/lib/utils";
 
 // Mock data for development when backend is not running
@@ -304,6 +305,15 @@ export function Dashboard() {
           Sector Rotation
         </h2>
         <SectorRotation />
+      </section>
+
+      {/* Money Flow Leaders — top inflows / outflows across the scan universe */}
+      <section>
+        <h2 className="text-xl font-semibold text-white mb-4 flex items-center gap-2">
+          <span className="w-2 h-2 rounded-full bg-emerald-500" />
+          Money Flow Leaders
+        </h2>
+        <MoneyFlowLeaders />
       </section>
 
       {/* Top Stocks */}

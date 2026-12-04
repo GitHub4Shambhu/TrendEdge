@@ -7,6 +7,8 @@ import pytest
 from app.services import money_flow as mf
 from app.services.money_flow import (
     LABEL_THRESHOLDS,
+    FlowWindow,
+    MoneyFlowResult,
     MoneyFlowService,
     chaikin_money_flow,
     compute_money_flow,
@@ -15,6 +17,7 @@ from app.services.money_flow import (
     get_money_flow_service,
     money_flow_index,
     money_flow_multiplier,
+    rank_leaders,
     session_in_progress,
     window_flow,
 )
@@ -311,3 +314,92 @@ class TestRoutes:
             await money_flow_batch(" , ")
         with pytest.raises(HTTPException):
             await money_flow_batch(",".join(f"S{i}" for i in range(26)))
+
+
+# ---------------------------------------------------------------------------
+# Leaders
+# ---------------------------------------------------------------------------
+
+def fake_result(symbol, net, volume, source="live"):
+    r = MoneyFlowResult(symbol=symbol, data_source=source)
+    for name, days in (("day", 1), ("week", 5), ("month", 21)):
+        r.windows[name] = FlowWindow(window=name, days=days, net_flow=net,
+                                     dollar_volume=volume, flow_ratio=net / volume)
+    return r
+
+
+LEADER_RESULTS = [
+    fake_result("BIG_IN", 9e9, 90e9),       # most $ in, ratio 0.10
+    fake_result("SMALL_IN", 4e8, 5e8),      # ratio 0.80
+    fake_result("MID_IN", 2e9, 4e9),        # ratio 0.50
+    fake_result("BIG_OUT", -8e9, 80e9),     # most $ out, ratio -0.10
+    fake_result("SMALL_OUT", -4.5e8, 5e8),  # ratio -0.90
+    fake_result("FLAT", 0.0, 1e9),
+    fake_result("BROKEN", 50e9, 60e9, source="error"),
+]
+
+
+class TestRankLeaders:
+    def test_by_dollars(self):
+        ins, outs = rank_leaders(LEADER_RESULTS, "week", "dollars")
+        assert [r.symbol for r in ins] == ["BIG_IN", "MID_IN", "SMALL_IN"]
+        assert [r.symbol for r in outs] == ["BIG_OUT", "SMALL_OUT"]
+
+    def test_by_ratio(self):
+        ins, outs = rank_leaders(LEADER_RESULTS, "day", "ratio")
+        assert [r.symbol for r in ins] == ["SMALL_IN", "MID_IN", "BIG_IN"]
+        assert [r.symbol for r in outs] == ["SMALL_OUT", "BIG_OUT"]
+
+    def test_flat_and_failed_excluded(self):
+        ins, outs = rank_leaders(LEADER_RESULTS, "month")
+        names = {r.symbol for r in ins + outs}
+        assert "FLAT" not in names and "BROKEN" not in names
+
+    def test_limit(self):
+        ins, outs = rank_leaders(LEADER_RESULTS, "week", limit=1)
+        assert [r.symbol for r in ins] == ["BIG_IN"] and [r.symbol for r in outs] == ["BIG_OUT"]
+
+    @pytest.mark.parametrize("window, rank_by", [("year", "dollars"), ("week", "volume")])
+    def test_bad_arguments(self, window, rank_by):
+        with pytest.raises(ValueError):
+            rank_leaders(LEADER_RESULTS, window, rank_by)
+
+
+class TestLeadersRoute:
+    @pytest.fixture(autouse=True)
+    def _needs_fastapi(self):
+        pytest.importorskip("fastapi")
+
+    async def test_leaders_route(self, market, monkeypatch):
+        from app.api import dashboard
+
+        # Small universe: two stocks (one closes at the high every day, one at
+        # the low), one ETF that also appears in the stock list, one missing.
+        monkeypatch.setattr(dashboard, "_quick_universe", lambda: ["UPCO", "DOWNCO", "SPY", "GONE"])
+        monkeypatch.setattr(dashboard, "get_sector_etfs", lambda: ["SPY"])
+        market.set("UPCO", flat_bars(60, "high"))
+        market.set("DOWNCO", flat_bars(60, "low"))
+        market.set("SPY", make_ohlcv(np.linspace(100, 130, 60)))   # rising, closes near highs
+
+        resp = await dashboard.money_flow_leaders(window="week", rank_by="dollars", limit=10)
+        assert resp.window == "week" and resp.rank_by == "dollars"
+        assert {r.symbol for r in resp.inflows} == {"UPCO", "SPY"}
+        assert [r.symbol for r in resp.outflows] == ["DOWNCO"]
+        assert next(r for r in resp.inflows if r.symbol == "SPY").asset_type == "etf"
+        assert next(r for r in resp.inflows if r.symbol == "UPCO").asset_type == "stock"
+        assert resp.scanned == 3 and resp.failed == ["GONE"]
+        up = next(r for r in resp.inflows if r.symbol == "UPCO")
+        assert up.flow_ratio == pytest.approx(1.0) and up.label == "STRONG_INFLOW"
+
+    @pytest.mark.parametrize("kwargs", [
+        {"window": "year"}, {"rank_by": "volume"}, {"limit": 0}, {"limit": 26},
+    ])
+    async def test_leaders_route_validation(self, kwargs):
+        from fastapi import HTTPException
+
+        from app.api.dashboard import money_flow_leaders
+
+        args = {"window": "week", "rank_by": "dollars", "limit": 10, **kwargs}
+        with pytest.raises(HTTPException) as exc:
+            await money_flow_leaders(**args)
+        assert exc.value.status_code == 400
