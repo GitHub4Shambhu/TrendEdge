@@ -22,8 +22,8 @@ import { mockMoneyFlow } from "@/lib/demoData";
 import { cn, formatMoneyCompact } from "@/lib/utils";
 
 // Validated (dataviz validator, dark surface): passes lightness, CVD and contrast
-const INFLOW = "#10b981";
-const OUTFLOW = "#ef4444";
+export const INFLOW = "#10b981";
+export const OUTFLOW = "#ef4444";
 
 export const FLOW_WINDOWS: { key: FlowWindowName; label: string }[] = [
   { key: "day", label: "Day" },
