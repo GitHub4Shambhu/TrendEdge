@@ -179,6 +179,7 @@ def _reset_service_singletons():
         ("app.services.sector_neutral", "_sector_neutral_service"),
         ("app.services.crash_protection", "_crash_service"),
         ("app.services.order_flow", "_ofi_service"),
+        ("app.services.money_flow", "_money_flow_service"),
         ("app.services.gnn_contagion", "_gnn_service"),
         ("app.services.unified_trend", "_unified_service"),
     ]:

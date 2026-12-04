@@ -507,3 +507,49 @@ class AlertScorecardResponse(BaseModel):
     avg_return_pct: Optional[float] = None
     unpriced: List[str] = Field(default_factory=list)
     generated_at: datetime
+
+
+# ============================================================================
+# Money Flow
+# ============================================================================
+
+class MoneyFlowWindow(BaseModel):
+    """Estimated money flow over one window (day / week / month)."""
+    window: str
+    days: int
+    inflow: float = 0.0
+    outflow: float = 0.0
+    net_flow: float = 0.0
+    dollar_volume: float = 0.0
+    flow_ratio: float = Field(0.0, description="Net flow / total dollar volume, -1 to +1")
+    zscore: Optional[float] = Field(None, description="Flow ratio vs the same window over the past year")
+    label: str = "NEUTRAL"
+    start_date: Optional[str] = None
+    end_date: Optional[str] = None
+
+
+class MoneyFlowBar(BaseModel):
+    date: str
+    net_flow: float
+    dollar_volume: float
+    flow_ratio: float
+
+
+class MoneyFlowResponse(BaseModel):
+    """Estimated day / week / month money flow for one symbol."""
+    symbol: str
+    price: float = 0.0
+    day: MoneyFlowWindow
+    week: MoneyFlowWindow
+    month: MoneyFlowWindow
+    mfi_14: Optional[float] = None
+    cmf_20: Optional[float] = None
+    series: List[MoneyFlowBar] = Field(default_factory=list)
+    session_in_progress: bool = Field(False, description="Last bar is today's unfinished session")
+    data_source: str = "live"
+    timestamp: datetime
+
+
+class MoneyFlowBatchResponse(BaseModel):
+    items: List[MoneyFlowResponse] = Field(default_factory=list)
+    not_found: List[str] = Field(default_factory=list)

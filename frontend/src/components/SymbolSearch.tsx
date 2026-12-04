@@ -2,7 +2,8 @@
  * TrendEdge Frontend - Symbol Search & Deep-Dive
  *
  * Look up any ticker and see Advanced AI, Max Risk and Institutional
- * momentum side by side, with a majority-vote consensus.
+ * momentum side by side, with a majority-vote consensus, plus estimated
+ * day / week / month money flow.
  */
 
 "use client";
@@ -13,6 +14,7 @@ import { useWatchlist } from "@/lib/watchlist";
 import { mockLookup } from "@/lib/demoData";
 import { cn, formatCurrency, formatPercent, getValueColor } from "@/lib/utils";
 import DataSourceBadge from "./DataSourceBadge";
+import MoneyFlow from "./MoneyFlow";
 import { ConsensusBadge, SignalPill } from "./SignalBadges";
 
 const QUICK_PICKS = ["NVDA", "TSLA", "AAPL", "PLTR", "SPY", "QQQ"];
@@ -275,6 +277,8 @@ export default function SymbolSearch() {
               )}
             </EngineCard>
           </div>
+
+          <MoneyFlow symbol={result.symbol} demo={useMock} />
         </div>
       )}
     </div>

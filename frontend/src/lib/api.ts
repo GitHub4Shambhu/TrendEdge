@@ -352,6 +352,53 @@ export interface PerformanceComparisonResponse {
   data_source?: string;
 }
 
+// ── Money Flow Types ───────────────────────────────────────────
+
+export type FlowWindowName = "day" | "week" | "month";
+export type FlowLabel = "STRONG_INFLOW" | "INFLOW" | "NEUTRAL" | "OUTFLOW" | "STRONG_OUTFLOW";
+
+export interface MoneyFlowWindow {
+  window: FlowWindowName;
+  days: number;
+  inflow: number;
+  outflow: number;
+  net_flow: number;
+  dollar_volume: number;
+  /** Net flow / total dollar volume, -1 to +1 */
+  flow_ratio: number;
+  /** Flow ratio vs the same window over the past year */
+  zscore: number | null;
+  label: FlowLabel;
+  start_date: string | null;
+  end_date: string | null;
+}
+
+export interface MoneyFlowBar {
+  date: string;
+  net_flow: number;
+  dollar_volume: number;
+  flow_ratio: number;
+}
+
+export interface MoneyFlowResponse {
+  symbol: string;
+  price: number;
+  day: MoneyFlowWindow;
+  week: MoneyFlowWindow;
+  month: MoneyFlowWindow;
+  mfi_14: number | null;
+  cmf_20: number | null;
+  series: MoneyFlowBar[];
+  session_in_progress: boolean;
+  data_source: string;
+  timestamp: string;
+}
+
+export interface MoneyFlowBatchResponse {
+  items: MoneyFlowResponse[];
+  not_found: string[];
+}
+
 class APIClient {
   private baseUrl: string;
 
@@ -525,6 +572,26 @@ class APIClient {
   async getWatchlist(symbols: string[]): Promise<WatchlistResponse> {
     return this.fetch<WatchlistResponse>(
       `/dashboard/watchlist?symbols=${encodeURIComponent(symbols.join(","))}`
+    );
+  }
+
+  // ── Money Flow Methods ────────────────────────────────────
+
+  /**
+   * Estimated day / week / month money flow for one ticker
+   */
+  async getMoneyFlow(symbol: string): Promise<MoneyFlowResponse> {
+    return this.fetch<MoneyFlowResponse>(
+      `/dashboard/money-flow/${encodeURIComponent(symbol)}`
+    );
+  }
+
+  /**
+   * Estimated money flow for a list of tickers (max 25)
+   */
+  async getMoneyFlowBatch(symbols: string[]): Promise<MoneyFlowBatchResponse> {
+    return this.fetch<MoneyFlowBatchResponse>(
+      `/dashboard/money-flow?symbols=${encodeURIComponent(symbols.join(","))}`
     );
   }
 

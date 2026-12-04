@@ -106,6 +106,8 @@ Access the application:
 | `/api/v1/dashboard/` | GET | Main dashboard with top opportunities |
 | `/api/v1/dashboard/stocks` | GET | Momentum scores for specific stocks |
 | `/api/v1/dashboard/symbol/{symbol}` | GET | Detailed analysis for single symbol |
+| `/api/v1/dashboard/money-flow/{symbol}` | GET | Estimated day / week / month money flow, MFI(14), CMF(20), 30-day daily net flow |
+| `/api/v1/dashboard/money-flow?symbols=` | GET | Money flow for up to 25 symbols (used by the Watchlist) |
 | `/api/v1/alerts/watchlist` | GET / PUT | Saved watchlist (what the alert check scores) |
 | `/api/v1/alerts/watchlist/{symbol}` | PATCH | Turn signal-change alerts on/off for one symbol |
 | `/api/v1/alerts/events` | GET | Recent consensus changes, newest first |
@@ -138,6 +140,22 @@ ALPHA_VANTAGE_API_KEY=your_key
 POLYGON_API_KEY=your_key
 CORS_ORIGINS=["http://localhost:3000"]
 ```
+
+### Money flow
+
+Estimated dollars flowing into or out of a stock or ETF over the last day,
+week (5 sessions) and month (21 sessions). Each day's dollar volume
+(typical price × volume) is split into inflow and outflow by where it closed
+in its range (Chaikin multiplier: a close at the high is all inflow, at the
+low all outflow). Each window reports inflow, outflow, net flow, flow ratio
+(net ÷ dollars traded) and a z-score against the same-length windows of the
+past year. Shown in the symbol deep-dive and as a Watchlist column; it does
+not vote in the engine consensus.
+
+This is an estimate from daily price and volume, not real order data. True
+ETF creation/redemption flows aren't available from yfinance, and Yahoo's
+5-minute volume is unreliable (single bars up to 100× normal), so neither
+is used.
 
 ### Watchlist signal alerts
 

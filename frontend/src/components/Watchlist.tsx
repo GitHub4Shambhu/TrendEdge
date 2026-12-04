@@ -3,24 +3,39 @@
  *
  * Personal list of tickers (saved on the server, or in the browser when the
  * backend is unavailable) with the latest signal from every momentum engine,
- * their consensus, and alerts when that consensus changes.
+ * their consensus, estimated money flow, and alerts when that consensus changes.
  */
 
 "use client";
 
 import { FormEvent, useCallback, useEffect, useState } from "react";
-import { apiClient, WatchlistResponse } from "@/lib/api";
+import { apiClient, FlowWindowName, MoneyFlowResponse, WatchlistResponse } from "@/lib/api";
 import { useWatchlist, WATCHLIST_MAX } from "@/lib/watchlist";
-import { mockWatchlist } from "@/lib/demoData";
-import { formatCurrency, formatPercent, getValueColor } from "@/lib/utils";
+import { mockMoneyFlowBatch, mockWatchlist } from "@/lib/demoData";
+import { formatCurrency, formatMoneyCompact, formatPercent, getValueColor } from "@/lib/utils";
 import DataSourceBadge from "./DataSourceBadge";
 import SignalAlerts from "./SignalAlerts";
 import AlertScorecard from "./AlertScorecard";
+import { FlowLabelPill, flowTextColor, WindowToggle } from "./MoneyFlow";
 import { ConsensusBadge, SignalPill } from "./SignalBadges";
 
 function Score({ value, digits = 2 }: { value: number | null; digits?: number }) {
   if (value === null) return null;
   return <span className="text-[11px] text-gray-500 tabular-nums ml-1.5">{value.toFixed(digits)}</span>;
+}
+
+function FlowCell({ flow, period }: { flow: MoneyFlowResponse | undefined; period: FlowWindowName }) {
+  if (!flow) return <span className="text-xs text-gray-600">—</span>;
+  const w = flow[period];
+  return (
+    <span
+      className="inline-flex items-center gap-1.5"
+      title={`${(w.flow_ratio * 100).toFixed(1)}% of ${formatMoneyCompact(w.dollar_volume, false)} traded`}
+    >
+      <span className={`tabular-nums font-medium ${flowTextColor(w.net_flow)}`}>{formatMoneyCompact(w.net_flow)}</span>
+      <FlowLabelPill label={w.label} compact />
+    </span>
+  );
 }
 
 export default function Watchlist() {
@@ -30,6 +45,8 @@ export default function Watchlist() {
   const [error, setError] = useState<string | null>(null);
   const [useMock, setUseMock] = useState(false);
   const [input, setInput] = useState("");
+  const [flows, setFlows] = useState<Record<string, MoneyFlowResponse>>({});
+  const [flowPeriod, setFlowPeriod] = useState<FlowWindowName>("week");
 
   const symbolsKey = symbols.join(",");
 
@@ -56,9 +73,29 @@ export default function Watchlist() {
     }
   }, [symbolsKey]);
 
+  // Money flow loads separately so the engine columns don't wait on it
+  const fetchFlows = useCallback(async () => {
+    if (!symbolsKey) {
+      setFlows({});
+      return;
+    }
+    const list = symbolsKey.split(",");
+    let items: MoneyFlowResponse[];
+    try {
+      items = (await apiClient.getMoneyFlowBatch(list)).items;
+    } catch (err) {
+      items = err instanceof Error && err.message.startsWith("API Error") ? [] : mockMoneyFlowBatch(list).items;
+    }
+    setFlows(Object.fromEntries(items.map((i) => [i.symbol, i])));
+  }, [symbolsKey]);
+
   useEffect(() => {
     fetchData();
   }, [fetchData]);
+
+  useEffect(() => {
+    fetchFlows();
+  }, [fetchFlows]);
 
   const onAdd = (e: FormEvent) => {
     e.preventDefault();
@@ -102,7 +139,10 @@ export default function Watchlist() {
             </button>
           </form>
           <button
-            onClick={fetchData}
+            onClick={() => {
+              fetchData();
+              fetchFlows();
+            }}
             disabled={loading || symbols.length === 0}
             className="px-3 py-1.5 rounded-lg text-sm bg-gray-800 border border-gray-700 text-gray-400 hover:text-white disabled:opacity-50"
           >
@@ -129,6 +169,12 @@ export default function Watchlist() {
                 <th className="px-3 py-2.5 font-medium">Max Risk</th>
                 <th className="px-3 py-2.5 font-medium">Institutional</th>
                 <th className="px-3 py-2.5 font-medium">Consensus</th>
+                <th className="px-3 py-2.5 font-medium">
+                  <span className="inline-flex items-center gap-2">
+                    Money flow
+                    <WindowToggle value={flowPeriod} onChange={setFlowPeriod} size="sm" />
+                  </span>
+                </th>
                 <th className="px-3 py-2.5" />
               </tr>
             </thead>
@@ -144,7 +190,7 @@ export default function Watchlist() {
                       )}
                     </td>
                     {typeof row === "string" ? (
-                      <td colSpan={6} className="px-3 py-3 text-xs text-gray-500">
+                      <td colSpan={7} className="px-3 py-3 text-xs text-gray-500">
                         {notFound.has(symbol) ? "Could not analyze this symbol" : loading ? "Loading…" : "—"}
                       </td>
                     ) : (
@@ -167,6 +213,9 @@ export default function Watchlist() {
                         </td>
                         <td className="px-3 py-3">
                           <ConsensusBadge consensus={row.consensus} />
+                        </td>
+                        <td className="px-3 py-3 whitespace-nowrap">
+                          <FlowCell flow={flows[symbol]} period={flowPeriod} />
                         </td>
                       </>
                     )}
